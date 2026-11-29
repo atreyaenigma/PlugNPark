@@ -1,7 +1,6 @@
 import crypto from "crypto";
-import { cookies } from "next/headers";
-import { connect } from "./mongo";
-import { User } from "./models";
+import { connect } from "./mongo.js";
+import { User } from "./models.js";
 
 const SECRET = process.env.SESSION_SECRET || "dev-secret-change-me";
 const adminEmails = () => (process.env.ADMIN_EMAILS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -19,16 +18,25 @@ export const checkPassword = (pw, stored) => {
 
 // Only mark the cookie Secure on real HTTPS, otherwise browsers drop it on http:// and login loops.
 export function setSession(res, userId, req) {
-  const https = req?.nextUrl?.protocol === "https:" || req?.headers?.get("x-forwarded-proto") === "https";
+  const https = req?.protocol === "https" || req?.headers?.["x-forwarded-proto"] === "https";
   const v = `${userId}.${Date.now() + 7 * 864e5}`;
-  res.cookies.set("pnp_session", `${v}.${sign(v)}`, {
-    httpOnly: true, sameSite: "lax", path: "/", maxAge: 7 * 86400, secure: https,
+  res.cookie("pnp_session", `${v}.${sign(v)}`, {
+    httpOnly: true, sameSite: "lax", path: "/", maxAge: 7 * 864e5, secure: https,
   });
   return res;
 }
 
-export async function currentUser() {
-  const t = (await cookies()).get("pnp_session")?.value;
+// Reads one cookie from the request's Cookie header.
+const readCookie = (req, name) => {
+  for (const part of (req.headers.cookie || "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0 && part.slice(0, i).trim() === name) { try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return null; } }
+  }
+  return null;
+};
+
+export async function currentUser(req) {
+  const t = readCookie(req, "pnp_session");
   if (!t) return null;
   const [id, exp, sig] = t.split(".");
   if (!sig) return null;
